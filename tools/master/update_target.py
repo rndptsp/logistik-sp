@@ -419,6 +419,94 @@ def write_brand_target(path,te_ref):
     for k,v in agg.items(): tot[k[1]]+=v
     log('Target brand ditulis: bulan',sorted(months),'| baris baru',len(new),'| brand',len({k[9] for k in agg}),'| total per bulan (t):',{m:round(v) for m,v in sorted(tot.items())})
 
+# ---------------------------------------------------------------- new formats (Rendy, Des 2026)
+# "Kirim Retail ... new format" (sheet TD): one row per prov x district x plant x sold-to x ship-to x material x handling x incoterm,
+# VOL <bulan> and daily 1..31 -> stands in for both Tactical (distributor x daily) and SNOP (plant split) for ZAK.
+# "Target Transportir" (Sheet1: Propinsi, Plant, Daerah, Singkatan Transportir, 1..31) -> FRC ekspeditur proportions.
+def detect_fmt(path):
+    try: wb=openpyxl.load_workbook(path,read_only=True,data_only=True)
+    except Exception: return None
+    names=wb.sheetnames
+    if 'TD' in names:
+        for r in wb['TD'].iter_rows(min_row=1,max_row=6,values_only=True):
+            if r and 'INCOTERM' in r and 'District Code' in r: return 'TD'
+    if 'Rincian' in names: return 'SNOP'
+    if 'Sheet1' in names:
+        for r in wb['Sheet1'].iter_rows(min_row=1,max_row=4,values_only=True):
+            if r and 'Singkatan Transportir' in r: return 'TT'
+            if r and 'PROP' in r and 'SYARAT' in r: return 'TACT'
+    if 'Target Ekspeditur' in names: return 'MON'
+    return None
+def read_td(path):
+    ws=openpyxl.load_workbook(path,read_only=True,data_only=True)['TD']
+    rows=list(ws.iter_rows(values_only=True));hi=[i for i,r in enumerate(rows[:8]) if r and 'District Code' in r][0]
+    h=rows[hi];ix={k:i for i,k in enumerate(h) if k is not None}
+    vol=[k for k in ix if isinstance(k,str) and k.upper().startswith('VOL')][0];days=[ix[d] for d in range(1,32) if d in ix]
+    out=[]
+    for r in rows[hi+1:]:
+        v=r[ix[vol]]
+        if not isinstance(v,(int,float)) or not v or r[ix['District Code']] is None: continue
+        g=lambda c:r[ix[c]] if c in ix else None
+        d=[(r[i] if isinstance(r[i],(int,float)) else 0.0) for i in days]+[0.0]*(31-len(days))
+        out.append(dict(prov=g('Prov Desc'),kd=int(g('District Code')),dist=g('District Desc'),kp=str(g('Deliv Plant Code')),pn=g('Deliv Plant Desc'),soldto=str(g('Sold to Code') or ''),
+                        distr=g('Sold to Desc') or '',mat=g('Material Desc') or '',h=str(g('Handling') or 'NONE').upper(),pack=str(g('Packaging') or 'ZAK').upper(),
+                        brand=g('Brand') or '',inc=str(g('INCOTERM') or '').upper(),vol=float(v),D=d))
+    return out
+def td_syarat(inc,h):
+    if inc=='FOT' and h=='CONTAINER': return 'FOT CONTAINER'
+    if inc=='FRC' and h=='CONTAINER': return 'FRC CONTAINER'
+    if inc=='FRC' and h=='POLYSLING': return 'FRC KAPAL'
+    if inc=='FOB' and h=='POLYSLING': return 'FOB KAPAL'   # only to keep the polysling plant (e.g. DC Bypass); written back as FOB
+    return inc   # FRC lasahan stays FRC: its transporter is in the Target Transportir file
+def td_to_tact(td,mname):
+    return [{'PROP':r['prov'],'BRAND':r['brand'],'Segmen':'RETAIL','Sdis':r['kd'],'Daerah':r['dist'],'Sold to':r['soldto'],'DISTRIBUTOR':r['distr'],
+             'SYARAT':td_syarat(r['inc'],r['h']),'Target':r['vol'],'Periode':mname,'D':r['D']} for r in td if r['pack']=='ZAK']
+def td_to_snop(td,mname):
+    hm=lambda h:'NONE' if h in ('LASAHAN','') else h
+    return [dict(per=mname,kd=r['kd'],term=r['inc'],kp=r['kp'],pn=r['pn'],h=hm(r['h']),ket='retail',vol=r['vol'],prov=r['prov'],distrik=r['dist']) for r in td if r['pack']=='ZAK']
+def read_tt(path):
+    ws=openpyxl.load_workbook(path,read_only=True,data_only=True)['Sheet1'];rows=list(ws.iter_rows(values_only=True))
+    hi=[i for i,r in enumerate(rows[:6]) if r and 'Singkatan Transportir' in r][0];h=rows[hi];ix={k:i for i,k in enumerate(h)}
+    mon={}
+    for r in rows[hi+1:]:
+        if not r[ix['Daerah']] or not r[ix['Singkatan Transportir']]: continue
+        v=sum((r[ix[d]] or 0) for d in range(1,32) if d in ix and isinstance(r[ix[d]],(int,float)))
+        e='SILOG' if r[ix['Singkatan Transportir']]=='SILC' else r[ix['Singkatan Transportir']]
+        d=mon.setdefault(nz(r[ix['Daerah']]),{});d[e]=d.get(e,0)+v
+    return mon
+def nonzak_from_brand(mn):
+    """Curah / jumbo of month mn when the upload has no SNOP 'Rincian': the stored per-brand SNOP rows (target_brand.csv.gz)."""
+    p=DATA/'target_brand.csv.gz';out=[]
+    if not p.exists(): return out
+    back={'FRC CONTAINER':('FRC','CONTAINER'),'FRC KAPAL':('FRC','POLYSLING'),'FOT CONTAINER':('FOT','CONTAINER')}
+    with gzip.open(p,'rt',newline='',encoding='utf-8') as f:
+        rd=csv.reader(f);hh=next(rd);x={c:i for i,c in enumerate(hh)}
+        for r in rd:
+            if int(float(r[x['BULAN_NO']]))!=mn or r[x['KEMASAN']]=='ZAK' or not float(r[x['TARGET_TON']] or 0): continue
+            term,h=back.get(r[x['INCOTERM']],(r[x['INCOTERM']],'NONE'))
+            out.append(dict(per=INV[mn],kd=int(float(r[x['KODE_DISTRIK']])),distrik=r[x['DISTRIK']],term=term,kp='',pn=r[x['PLANT_SNOP']],h=h,vol=float(r[x['TARGET_TON']]),prov=r[x['PROVINSI']],kem=r[x['KEMASAN']]))
+    return out
+def write_brand_target_td(td,mn):
+    """Per-brand target of month mn from the TD file (ZAK; DuPro+ = ZAK KHUSUS); POLY = handling POLYSLING. Other months and the
+    curah / jumbo rows of month mn (from SNOP) are kept."""
+    p=DATA/'target_brand.csv.gz';old=[]
+    if p.exists():
+        with gzip.open(p,'rt',newline='',encoding='utf-8') as f:
+            rd=csv.reader(f);hh=next(rd)
+            if hh in (TBC,TBC0):
+                for r in rd:
+                    r=r if hh==TBC else r+['']
+                    if int(float(r[1]))==mn and r[8] in ('ZAK','ZAK KHUSUS'): continue
+                    old.append(r)
+    agg=C.defaultdict(float)
+    for r in td:
+        br=brand_of(r['mat']);k='ZAK KHUSUS' if br=='DUPRO+' else ('ZAK' if r['pack']=='ZAK' else KEM_SNOP.get(r['pack'],r['pack']))
+        agg[(2026,mn,NM.get(r['prov'],r['prov']),r['kd'],r['dist'],r['pn'],PD.get(r['pn'],r['pn']),td_syarat(r['inc'],r['h']).replace('FOB KAPAL','FOB'),k,br,1 if r['h']=='POLYSLING' else 0)]+=r['vol']
+    new=[[str(c) for c in k[:10]]+[repr(round(v,3)),str(k[10])] for k,v in sorted(agg.items(),key=str)]
+    with gzip.open(p,'wt',newline='',encoding='utf-8') as f:
+        w=csv.writer(f);w.writerow(TBC);w.writerows(sorted(old+new,key=lambda r:(int(float(r[1])),)))
+    log('Target brand (TD) bulan',mn,'| baris',len(new),'| total ZAK',round(sum(agg.values())))
+
 def cmd_target(a):
     mn=a.month
     if mn<7: raise SystemExit('Skrip ini untuk bulan >= 7 (Juli ke atas).')
@@ -426,19 +514,39 @@ def cmd_target(a):
     for f in (a.snop,a.monitoring)+(() if no_tact else (a.tactical,)):
         if not Path(f).exists(): raise SystemExit('File tidak ada: '+f)
     te_old=load(DATA/'target_ekspeditur.csv.gz',TEC);td_old=load(DATA/'target_distributor.csv.gz',TDC)
-    snop=read_snop(a.snop);log('SNOP baris (ZAK non-corsales):',len(snop))
-    if no_tact:
+    # files are recognised by content, whichever upload slot they came in (Rendy, Des 2026: new TD / Target Transportir formats)
+    fm={f:detect_fmt(f) for f in (a.snop,a.monitoring)+(() if no_tact else (a.tactical,))}
+    log('Format file:',{Path(k).name:v for k,v in fm.items()})
+    tdp=next((f for f,v in fm.items() if v=='TD'),None);ttp=next((f for f,v in fm.items() if v=='TT'),None)
+    if tdp:
+        tdr=read_td(tdp);log('TD baris:',len(tdr),'| total',round(sum(r['vol'] for r in tdr)))
+        snop=td_to_snop(tdr,INV[mn]);tact=td_to_tact(tdr,INV[mn])
+        mon=read_tt(ttp) if ttp else read_monitoring(a.monitoring,mn)
+        log('Proporsi ekspeditur dari','Target Transportir' if ttp else 'monitoring',':',len(mon),'distrik')
+        a._td=tdr
+    else:
+        snop=read_snop(next((f for f,v in fm.items() if v=='SNOP'),a.snop));log('SNOP baris (ZAK non-corsales):',len(snop))
+    if tdp: pass
+    elif no_tact:
         log('Tactical tidak ada: target bulan %s dibangun dari SNOP + porsi distributor bulan lalu + bobot hari monitoring.'%INV[mn])
         tact=synth_tactical(mn,snop,a.monitoring,td_old)
     else:
         tact=read_tactical(a.tactical,INV[mn]);log('Tactical baris bulan %s: %d'%(INV[mn],len(tact)))
     if not tact: raise SystemExit('Tidak ada baris Tactical (atau SNOP) untuk bulan itu (kolom Periode).')
-    mon=read_monitoring(a.monitoring,mn);log('Monitoring: distrik dengan proporsi =',len(mon))
+    if not tdp: mon=read_monitoring(a.monitoring,mn);log('Monitoring: distrik dengan proporsi =',len(mon))
     td,te,stat,tanpa,left,pstat,W=build(mn,tact,snop,mon,te_old,td_old)
     for r in te: r.append('ZAK')
     msgs,bad=checks(mn,tact,td,te)
+    if tdp:   # FOB polysling was kept apart only for its plant split: the dashboard incoterm is FOB
+        ti_=TEC.index('INCOTERM');ta_=TDC.index('TERM_ASAL')
+        for r in te:
+            if r[ti_]=='FOB KAPAL': r[ti_]='FOB'
+        for r in td:
+            if r[ta_]=='FOB KAPAL': r[ta_]='FOB'
     log('Rekonsiliasi ZAK (ton):');[log(m) for m in msgs]
-    nzr=read_snop_nonzak(a.snop);nzo=build_nonzak(mn,nzr,[r for r in te_old if r[len(TEC)-1] in (None,'ZAK')]+te,W.get('FRC'));_,nzbad=check_nonzak(mn,nzr,nzo)
+    nzr=nonzak_from_brand(mn) if tdp else read_snop_nonzak(a.snop)
+    if tdp: log('Curah/jumbo dari target brand SNOP tersimpan:',len(nzr),'baris')
+    nzo=build_nonzak(mn,nzr,[r for r in te_old if r[len(TEC)-1] in (None,'ZAK')]+te,W.get('FRC'));_,nzbad=check_nonzak(mn,nzr,nzo)
     log('Curah/jumbo (SNOP): %d baris, %.1f t | selisih vs SNOP: %d kombinasi'%(len(nzo),sum(r[12] for r in nzo),len(nzbad)))
     if nzbad: bad+=1
     te=te+nzo
@@ -461,7 +569,8 @@ def cmd_target(a):
         keep=[r for r in old if r[idx]!=mn];allr=keep+new
         allr.sort(key=lambda r:(r[idx],))
         save(p,cols,allr);log(fn,'ditulis:',len(allr),'baris (bulan %d: %d baris)'%(mn,len(new)))
-    write_brand_target(a.snop,te_old+te)
+    if tdp: write_brand_target_td(a._td,mn)
+    else: write_brand_target(a.snop,te_old+te)
     log('Selanjutnya: python3 update_target.py views')
 
 def cmd_views(a):

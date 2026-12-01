@@ -45,9 +45,12 @@ def main():
     if no_tact and not a.month:   # the target month is the first month in the SNOP file from this month on (never rewrite an earlier month)
         import openpyxl
         NM_ = {'Januari': 1, 'Februari': 2, 'Maret': 3, 'April': 4, 'Mei': 5, 'Juni': 6, 'Juli': 7, 'Agustus': 8, 'September': 9, 'Oktober': 10, 'November': 11, 'Desember': 12}
-        ws = openpyxl.load_workbook(f['snop'], read_only=True, data_only=True)['Rincian']
-        it = ws.iter_rows(values_only=True); h = list(next(it)); pi = h.index('Periode')
-        ms = sorted({NM_.get(r[pi]) for r in it if NM_.get(r[pi])})
+        wb_ = openpyxl.load_workbook(f['snop'], read_only=True, data_only=True)
+        if 'Rincian' in wb_.sheetnames:
+            it = wb_['Rincian'].iter_rows(values_only=True); h = list(next(it)); pi = h.index('Periode')
+            ms = sorted({NM_.get(r[pi]) for r in it if NM_.get(r[pi])})
+        else:   # new 'Kirim Retail' format (sheet TD): one month, the current one
+            ms = [mn]
         later = [m for m in ms if m >= mn]
         if not later:
             print('GAGAL: SNOP tanpa Tactical tidak memuat bulan', mn, 'atau sesudahnya; bulan di file:', ms); sys.exit(1)
