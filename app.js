@@ -241,6 +241,18 @@ function prevPer(per){
   if(per.days === 1) return makePer('range', addDays(per.from, -7), addDays(per.from, -7));   // LWD: same weekday last week
   return makePer('range', addDays(per.from, -per.days), addDays(per.from, -1));
 }
+/* Data 2025 (Rendy, Des 2026): only CP Indarung & GP Dumai, zak. Year-on-year is shown only when the plant filter keeps to
+   plants that have 2025 data; a period (or its LM) in 2025 with other plants switched on gets a warning tag in the filter strip. */
+const Y0 = '2026-01-01';
+const cov25 = () => B._cov25 || (B._cov25 = new Set(B.facts.filter(f => B.days[f[0]] < Y0).map(f => f[2])));
+const activeSrc = () => D.sources.filter(n => !F.srcOff.has(n)).map(n => B.dims.src.indexOf(n)).filter(i => i >= 0);
+const yoyOk = () => { const c = cov25(), a = activeSrc(); return c.size > 0 && a.length > 0 && a.every(i => c.has(i)); };
+const yoyPer = per => { per = toPer(per); const y = d => (+d.slice(0, 4) - 1) + d.slice(4); return makePer('range', y(per.from), y(per.tgtTo || per.to)); };
+const yoyVols = (group, m, sc) => { const out = new Map(); summarize(group, yoyPer(m), sc || {}).forEach((o, k) => out.set(k, o.vol)); return out; };
+const touches25 = per => { per = toPer(per); return per.from < Y0 || prevPer(per).from < Y0; };
+function yoyCols(pv, keyOf){ keyOf = keyOf || (r => r.key); const p = r => pv.get(keyOf(r)) || 0;
+  return [{h: 'Tahun lalu (Ton)', num: true, kind: 'lmv', cls: 'lmc', slot: 10.5, val: p, html: r => p(r) ? fmt(p(r)) : '–'},
+    {h: 'vs YoY', num: true, kind: 'lmp', cls: 'lmc', slot: 10.6, val: r => p(r) ? r.vol / p(r) : -1, html: r => p(r) ? '<span style="color:' + (r.vol >= p(r) ? 'var(--green)' : 'var(--red)') + '">' + (r.vol >= p(r) ? '+' : '−') + fmt(Math.abs((r.vol / p(r) - 1) * 100)) + '%</span>' : '–'}]; }
 /* comparison tag (Rendy): month = LM (same days last month), 7 days = LW, one day = LWD (same weekday last week), other ranges = LP */
 const cmpTag = per => { per = toPer(per); return per.kind === 'month' ? 'LM' : per.days === 1 ? 'LWD' : per.days === 7 ? 'LW' : 'LP'; };
 const prevVols = (group, m, sc) => { const out = new Map(); summarize(group, prevPer(toPer(m)), sc || {}).forEach((o, k) => out.set(k, o.vol)); return out; };
@@ -915,7 +927,7 @@ function filterStrip(){
   $('#filterSummary').innerHTML = '<div class="fs-row"><span class="fs-lbl">Menampilkan</span><span class="tag"><b>' + esc(per.label) + '</b>' + (per.sub !== per.label ? ' · ' + esc(per.sub.replace(per.label + ' · ', '').replace(per.label, '')) : '') + '</span>' +
     qk('moda', 'Ganti moda', 'moda <b>' + MODA_LBL[F.moda].toUpperCase() + '</b>') + qk('inc', 'Ganti incoterm', '<b>' + incName() + '</b>') +
     qk('kem', 'Ganti kemasan', '<b>' + (F.kem === 'ALL' ? 'RETAIL + CURAH' : esc(MKT[F.kem].toUpperCase())) + '</b>') +
-    '<span class="tag">target <b>' + (F.tgt === 'INTERNAL' ? 'Internal' : 'SNOP') + '</b></span><span class="tag">' + srcTxt() + '</span></div>' +
+    '<span class="tag">target <b>' + (F.tgt === 'INTERNAL' ? 'Internal' : 'SNOP') + '</b></span><span class="tag">' + srcTxt() + '</span>' + (cov25().size && touches25(per) && !yoyOk() ? '<span class="tag warn25" title="Data 2025 hanya CP Indarung & GP Dumai (zak). Pilih plant Indarung/Dumai untuk perbandingan setara.">2025: hanya Indarung & Dumai</span>' : '') + '</div>' +
     '<div class="fs-row"><span class="fs-lbl">Wilayah</span>' + (areaOn() ? qk('area', 'Ganti area', '<b>' + areaName() + '</b>') : '') +
     qk('reg', 'Ganti region', '<b>' + esc(regName().toUpperCase()) + '</b>') + qk('prov', 'Ganti provinsi', '<b>' + esc(provName().toUpperCase()) + '</b>') +
     '<span class="fs-act"><span class="edit qprint" data-act="print" title="Simpan halaman yang tampil sebagai satu gambar PNG resolusi 4K (tanpa menu dan filter)">&#128438; Cetak</span>' +
@@ -1950,6 +1962,7 @@ function mapHero(provRows, t, head, chg, isLatest){
         chip('Realisasi', fmt(t.vol) + ' <small>t</small>', fmt(t.trips) + ' trip' + exclTxt(t)) +
         chip('Target ' + tgtLbl() + (isLatest ? ' MTD' : ''), t.hasTgt ? fmt(t.tgt) + ' <small>t</small>' : '–', t.hasTgt ? 'gap ' + signed(t.gap) + ' t' : '') +
         chip('% Ach.', pctTxt(t.pct), incName() + ' vs ' + tgtLbl(), t.pct == null ? null : t.pct >= 100 ? '#5FD08F' : t.pct >= 85 ? '#E8B04A' : '#FF6B74') +
+        (yoyOk() ? (() => { const y = total(yoyPer(m)).vol, c = y > 0 ? (t.vol / y - 1) * 100 : null; return chip('vs tahun lalu', c == null ? '–' : (c >= 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(c)) + '%', fmt(y) + ' t · ' + srcTxt().replace(/<[^>]+>/g, ''), c == null ? null : c >= 0 ? '#5FD08F' : '#FF6B74'); })() : '') +
         chip('vs ' + cmpTag(m), chg == null ? '–' : (chg >= 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(chg)) + '%', 'periode sama', chg == null ? null : chg >= 0 ? '#5FD08F' : '#FF6B74') +
       '</div>' +
       '<div class="mh-list"><div class="mh-lh"><span>Rank provinsi</span><a href="#/provinsi">Lihat tabel &rsaquo;</a></div><div class="mh-row mh-head"><span></span><span></span><span class="mh-tn">Realisasi</span><span class="mh-pc">Target</span><span class="mh-so">% OF</span></div>' + list + '</div>' +
@@ -1997,7 +2010,7 @@ function incTable(m, sc){
 function regionTable(m){
   return kemGroups(() => modaGroups(() => { const rows = [...summarize('prov', m).values()].filter(o => o.vol > 0 || o.tgt > 0).sort((a, b) => b.vol - a.vol);
     if(!rows.length) return '';
-    const t = total(m), pv = prevVols('prov', m), cols = [{h: 'Region / provinsi', cls: 'name', val: r => tc(B.dims.prov[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of, C.trips, vsCol(pv, m)].map(c => Object.assign({}, c));
+    const t = total(m), pv = prevVols('prov', m), cols = [{h: 'Region / provinsi', cls: 'name', val: r => tc(B.dims.prov[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of, C.trips, vsCol(pv, m)].concat(yoyOk() ? yoyCols(yoyVols('prov', m)) : []).map(c => Object.assign({}, c));
     cols[0].total = '<b>Total</b>'; cols[1].total = fmt(t.tgtFull); cols[2].total = fmt(t.tgt); cols[3].total = fmt(t.vol); cols[4].total = pctTxt(t.pct); cols[5].total = signed(t.gap); cols[6].total = fmt(t.so); cols[7].total = pctTxt(t.of); cols[8].total = fmt(t.trips); cols[9].total = vsTot(t.vol, total(prevPer(toPer(m))).vol);
     return table(cols, rows, {go: r => '#/provinsi/' + enc(B.dims.prov[r.key]), total: true, prov: r => r.key, subTop: true}); }, kemSub(m)), kemSub(m));
 }
@@ -2005,7 +2018,7 @@ function pageProvList(){
   const rows = ranked(summarize('prov', PER()));
   const t = total(PER());
   const provTbl = () => { const rows = ranked(summarize('prov', PER())), t = total(PER()); if(!rows.some(o => o.vol > 0 || o.tgt > 0)) return '';
-  const pv = prevVols('prov', PER()), cols = [C.rank, {h:'Provinsi', cls:'name', val: r => tc(B.dims.prov[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of, C.trips, vsCol(pv, PER())];
+  const pv = prevVols('prov', PER()), cols = [C.rank, {h:'Provinsi', cls:'name', val: r => tc(B.dims.prov[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of, C.trips, vsCol(pv, PER())].concat(yoyOk() ? yoyCols(yoyVols('prov', PER())) : []);
   cols[2].total = fmt(t.tgtFull); cols[3].total = fmt(t.tgt); cols[4].total = fmt(t.vol); cols[5].total = pctTxt(t.pct); cols[6].total = signed(t.gap); cols[7].total = fmt(t.so); cols[8].total = pctTxt(t.of); cols[9].total = fmt(t.trips); cols[10].total = vsTot(t.vol, total(prevPer(PER())).vol);
   return table(cols, rows, {go: r => '#/provinsi/' + enc(B.dims.prov[r.key]), total: true, prov: r => r.key}); };
   page('<div class="wrap">' + crumb([['Wilayah'], ['Semua provinsi']]) +

@@ -34,9 +34,11 @@
   "79K5": "PP Lhokseumawe SBA",
   "79K4": "CP Lhoknga SBA",
   "7992": "PP Batam SBA",
-  "79B8": "CP Narogong SBI"
+  "79B8": "CP Narogong SBI",
+  "3401": "CP INDARUNG",
+  "3409": "GP DUMAI"
  },
- "tanggal_min": "2026-01-01",
+ "tanggal_min": "2025-01-01",
  "silog_sampai": "2026-04-09",
  "angkut_sendiri_plants": [
   "79B4",

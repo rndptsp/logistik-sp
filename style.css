@@ -982,3 +982,4 @@ body.snap *,body.snap *::before,body.snap *::after{animation:none !important;tra
 .kg-day.pkK{background:#6A4FB3;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .kg-day.pkK em{font-style:normal;font-size:9px;font-weight:700;color:#fff;letter-spacing:-.02em}
 .kg-day.pkK.lo{background:#C9952E}.kg-day.pkK.bad{background:var(--red)}
+.filter-strip .tag.warn25{background:#FCF1DD;border-color:#E8B04A;color:#8A5A00;font-weight:700}
