@@ -983,3 +983,13 @@ body.snap *,body.snap *::before,body.snap *::after{animation:none !important;tra
 .kg-day.pkK em{font-style:normal;font-size:9px;font-weight:700;color:#fff;letter-spacing:-.02em}
 .kg-day.pkK.lo{background:#C9952E}.kg-day.pkK.bad{background:var(--red)}
 .filter-strip .tag.warn25{background:#FCF1DD;border-color:#E8B04A;color:#8A5A00;font-weight:700}
+/* Rendy: tabel harus muat tanpa scroll samping — judul kolom dibungkus, padding rapat */
+.tbl thead th,.tbl thead th.num{white-space:normal;line-height:1.2;padding:7px 5px;letter-spacing:0;font-size:9.5px;hyphens:manual;overflow-wrap:normal}
+.tbl td{padding:7px 5px}
+.tbl th.cv,.tbl td.cv,table.tree th.cv{width:60px;min-width:60px;max-width:60px}
+.tbl th.cp,.tbl td.cp,table.tree th.cp{width:50px;min-width:50px;max-width:50px}
+.tbl th.cv,.tbl th.cp,.tbl td.cv,.tbl td.cp{padding-left:3px;padding-right:4px}
+.tbl td.name{min-width:120px}
+table.tree td.name{min-width:190px}
+.tbl td.rank,.tbl th.fz0,.tbl td.fz0.rank{min-width:38px;width:38px;max-width:38px}
+.tbl th.fz1,.tbl td.fz1{left:38px}
