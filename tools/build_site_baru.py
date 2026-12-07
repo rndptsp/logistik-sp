@@ -285,7 +285,7 @@ def build(cfg):
 
     # ---------------- Realisasi (data/rilis.csv.gz) ----------------
     facts = defaultdict(lambda: [0.0, 0, 0.0, 0])
-    ship = defaultdict(lambda: [0.0, 0])
+    ship = defaultdict(lambda: [0.0, 0, 0.0, 0])   # ton, trips, dwellSum, dwellN
     brand_d, sku_d = Dict(), Dict()
     brand_rows = defaultdict(lambda: [0.0, 0])   # (day, inc, src, prov, dist, distr, brand, sku, kem) -> [ton, trips]
     # brand code in the material name (Rilis PRODUK), first match wins: "SMN PCC MDK SP 50 KG" = Semen Merdeka made by SP
@@ -397,6 +397,8 @@ def build(cfg):
         bg = brand_rows[(d.isoformat(), inc, s, p, di, distr(up(r.get("DISTRIBUTOR"))), brand_d(brand_of(prod_)), sku_d(prod_ or "-"), kem)]
         bg[0] += ton; bg[1] += 1
         g[0] += ton; g[1] += 1
+        if ok_dwell:
+            g[2] += num(dwell); g[3] += 1
         m_out = re.match(r"(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):", str(r.get("WAKTU_KELUAR") or ""))   # truck out of the plant
         if m_out and hour_from <= m_out.group(1) < today.isoformat():
             hg = hours[(m_out.group(1), s, inc, int(m_out.group(2)), kem)]
@@ -648,7 +650,7 @@ def build(cfg):
         "tbrand": tbrand,
         "brand": [[day_idx[k[0]], INCOTERMS.index(k[1]), k[2], k[3], k[4], k[5], k[6], k[7], k[8], round(v[0], 2), v[1]]
                   for k, v in brand_rows.items() if k[0] in day_idx],
-        "ship": [[day_idx[k[0]], INCOTERMS.index(k[1]), k[2], k[3], k[4], k[5], k[6], k[7], round(v[0], 2), v[1], k[8], k[9], k[10]]
+        "ship": [[day_idx[k[0]], INCOTERMS.index(k[1]), k[2], k[3], k[4], k[5], k[6], k[7], round(v[0], 2), v[1], k[8], k[9], k[10], round(v[2], 2), v[3]]
                  for k, v in ship.items()],
         # per day, so any date range can be cut exactly:
         # [day, truck, inc, eksp, src, prov, trips, ton, dwellSum, dwellN, kem, dist, waitSum, waitN]

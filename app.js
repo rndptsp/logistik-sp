@@ -117,6 +117,9 @@ const tgtRowK = t => F.tgt === 'INTERNAL' ? rowIntK(t) : 1;
 const tgtIntNow = () => { const c = tgtIntCfg(PER().month || (PER().to || B.asOf).slice(0, 7)); return 'zak darat ' + c.darat + '% · zak laut ' + c.laut + '% · curah ' + c.curah + '%'; };
 /* SLA (truck in -> out of the plant): target 4 hours, the same for every truck. */
 const SLA_TARGET = 4;
+/* SLA total / tree cell from summed dwell (dwS jam, dwN trip dengan jam masuk/keluar valid) */
+const slaTot = o => o && o.dwN ? '<span style="color:' + slaColor(o.dwS / o.dwN) + '">' + fmt1(o.dwS / o.dwN) + '</span>' : '–';
+const slaTd = n => '<td class="num">' + slaTot(n) + '</td>';
 const slaColor = v => v == null ? 'var(--sub)' : Math.round(v * 10) / 10 <= SLA_TARGET ? 'var(--green)' : 'var(--red)';   // judged on the shown (1-decimal) value
 const tgtK = () => 1;   // kept for callers without a target row; Internal is applied per row (tgtRowK)
 const tgtLbl = () => F.tgt === 'INTERNAL' ? 'Internal' : 'SNOP';
@@ -792,7 +795,7 @@ function tableInner(id){
 /* cmp = {group, m, sc}: adds "vs bulan lalu" = realisasi vs the same days of the previous month (prevPer), same incoterm context */
 function capTable(list, h, name, href, so, cmp){
   if(!list.length) return '';
-  const cols = [{h: h, cls:'name', val: name}, C.vol('Real (Ton)'), Object.assign({}, C.fm, {h:'FM (Ton)'}), Object.assign({}, C.tgt, {h:'MTD (Ton)'}), C.gap, C.pct].concat(so ? [C.so, Object.assign({}, C.of, {h:'% OF'})] : []);
+  const cols = [{h: h, cls:'name', val: name}, C.vol('Real (Ton)'), Object.assign({}, C.fm, {h:'FM (Ton)'}), Object.assign({}, C.tgt, {h:'MTD (Ton)'}), C.gap, C.pct].concat(so ? [C.so, Object.assign({}, C.of, {h:'% OF'})] : [], list.some(o => o.dwell != null) ? [C.dwell] : []);
   if(cmp){   // last period volume, gap in ton and change in % (Rendy)
     const pv = prevVols(cmp.group, cmp.m, cmp.sc), tag = cmpTag(cmp.m), p = r => pv.get(r.key) || 0;
     cols.push({h: tag + ' (Ton)', num: true, cls: 'lmc', kind: 'lmv', val: p, html: r => p(r) ? fmt(p(r)) : '–'},
@@ -1487,7 +1490,7 @@ function shipRows(m, sc){
 function buildTree(rows, levels, depth){
   depth = depth || 0;
   const lv = levels[depth], groups = new Map();
-  rows.forEach(r => { const k = SHK[lv](r); let g = groups.get(k); if(!g){ g = {lv, key: k, vol: 0, az: 0, frc0: 0, trips: 0, last: -1, rows: []}; groups.set(k, g); } g.vol += r[8]; if(soAll() || r[1] === 0) g.frc0 += r[8]; if(achKem(r[10])) g.az += r[8]; g.trips += r[9]; g.last = Math.max(g.last, r[0]); g.rows.push(r); });
+  rows.forEach(r => { const k = SHK[lv](r); let g = groups.get(k); if(!g){ g = {lv, key: k, vol: 0, az: 0, frc0: 0, trips: 0, dwS: 0, dwN: 0, last: -1, rows: []}; groups.set(k, g); } g.vol += r[8]; g.dwS += r[13] || 0; g.dwN += r[14] || 0; if(soAll() || r[1] === 0) g.frc0 += r[8]; if(achKem(r[10])) g.az += r[8]; g.trips += r[9]; g.last = Math.max(g.last, r[0]); g.rows.push(r); });
   const nodes = [...groups.values()].sort((a, b) => b.vol - a.vol);
   nodes.forEach(n => { if(depth + 1 < levels.length) n.children = buildTree(n.rows, levels, depth + 1); n.rows = null; });
   return nodes;
@@ -1595,7 +1598,7 @@ function treeHTML(nodes, levels, opt){
       (hasT ? '<th class="num cv ga">Target MTD (Ton)</th><th class="num cv ga">Gap (Ton)</th><th class="num cp ga">% Ach.</th>' : '') +
       (hasT && soCols ? (B.som ? '<th class="num cv gb">SO (Ton)</th><th class="num cv gb">SO terkirim (Ton)</th><th class="num cv gb">Gap / SO open (Ton)</th><th class="num cp gb">% OF</th><th class="num cp gb">% OF ops</th><th class="num cp gb">% OF SDD (H+1)</th>'
         : '<th class="num cv gb">SO (Ton)</th><th class="num cv gb">Gap vs SO (Ton)</th><th class="num cp gb">% OF</th>' + (B.soopen ? '<th class="num cv gb">SO open (Ton)</th>' : '')) : '') +
-      (tag ? '<th class="num lmc cv">' + tag + ' (Ton)</th><th class="num lmc cv">Gap vs ' + tag + ' (Ton)</th><th class="num lmc cp">vs ' + tag + '</th>' : '') + '<th class="num">Trip</th></tr></thead><tbody>';
+      (tag ? '<th class="num lmc cv">' + tag + ' (Ton)</th><th class="num lmc cv">Gap vs ' + tag + ' (Ton)</th><th class="num lmc cp">vs ' + tag + '</th>' : '') + '<th class="num">Trip</th><th class="num">SLA (jam)</th></tr></thead><tbody>';
   const walk = (list, depth, parent, kp) => list.forEach((n, i) => {
     const kpath = (kp || '') + '/' + n.key;
     const path = parent ? parent + '-' + i : String(i), kids = n.children && n.children.length;
@@ -1612,7 +1615,7 @@ function treeHTML(nodes, levels, opt){
         : '<td class="num cv gb">–</td><td class="num cv gb">–</td><td class="num cv gb">–</td><td class="num cp gb">–</td><td class="num cp gb">–</td><td class="num cp gb">–</td>') : (t && t.so ? (g => '<td class="num cv gb">' + fmt(t.so) + '</td><td class="num cv gb"><span style="color:' + (g < 0 ? 'var(--red)' : 'var(--green)') + '">' + signed(g) + '</span></td><td class="num cp pc gb" style="color:' + tierColor(t.of) + '">' + pctTxt(t.of) + '</td>')((t.soShip != null && sofOn() ? t.soShip : t.frc0 != null ? t.frc0 : n.vol) - t.so)
         : '<td class="num cv gb">–</td><td class="num cv gb">–</td><td class="num cp gb">–</td>') + (B.soopen ? '<td class="num cv gb">' + soOpenHtml(t && t.soOpen) + '</td>' : '')) : '') +
       (tag ? '<td class="num cv lmc">' + (pvv ? fmt(pvv) : '–') + '</td><td class="num cv lmc">' + dCell(n.vol, pvv, '', false, false) + '</td><td class="num cp lmc">' + (pvv > 0 ? vsTot(n.vol, pvv) : n.vol > 0 ? 'baru' : '–') + '</td>' : '') +
-      '<td class="num">' + fmt(n.trips) + '</td>' +
+      '<td class="num">' + fmt(n.trips) + '</td>' + slaTd(n) +
       '</tr>';
     if(kids) walk(n.children, depth + 1, path, kpath);
   });
@@ -1638,10 +1641,11 @@ function treeAll(id, open){
 }
 function distrSummary(rows){
   const per = new Map();
-  rows.forEach(r => { let o = per.get(r[5]); if(!o){ o = {key: r[5], frc: 0, fc: 0, nf: 0, nfz: 0, vol: 0, trips: 0, prov: new Set(), dist: new Set(), toko: new Set(), last: -1}; per.set(r[5], o); }
+  rows.forEach(r => { let o = per.get(r[5]); if(!o){ o = {key: r[5], frc: 0, fc: 0, nf: 0, nfz: 0, vol: 0, trips: 0, dwS: 0, dwN: 0, prov: new Set(), dist: new Set(), toko: new Set(), last: -1}; per.set(r[5], o); }
     if(r[1] === 0) o.frc += r[8]; else if(isFrc(r[1])) o.fc += r[8]; else o.nf += r[8];
     if(achKem(r[10])) o.nfz += r[8];   // realisasi counted against the distributor target (kemasan with targets, every selected incoterm)
-    o.vol += r[8]; o.trips += r[9]; o.prov.add(r[3]); o.dist.add(r[4]); if(B.dims.toko[r[7]] && B.dims.toko[r[7]][0]) o.toko.add(r[7]); o.last = Math.max(o.last, r[0]); });
+    o.vol += r[8]; o.trips += r[9]; o.dwS += r[13] || 0; o.dwN += r[14] || 0; o.prov.add(r[3]); o.dist.add(r[4]); if(B.dims.toko[r[7]] && B.dims.toko[r[7]][0]) o.toko.add(r[7]); o.last = Math.max(o.last, r[0]); });
+  per.forEach(o => o.dwell = o.dwN ? o.dwS / o.dwN : null);
   return [...per.values()];
 }
 
@@ -1656,7 +1660,7 @@ function distrTargets(per, sc, full){   // full: whole month (Target FM) instead
   });
   return out;
 }
-const blankDistr = k => ({key: k, frc: 0, fc: 0, nf: 0, nfz: 0, vol: 0, trips: 0, prov: new Set(), dist: new Set(), toko: new Set(), last: -1});
+const blankDistr = k => ({key: k, frc: 0, fc: 0, nf: 0, nfz: 0, vol: 0, trips: 0, dwS: 0, dwN: 0, dwell: null, prov: new Set(), dist: new Set(), toko: new Set(), last: -1});
 
 /* Distributor table (realisasi per incoterm, target distributor & capaian, coverage) for a scope: {} = all, {prov}, {src}. */
 /* Distributor table, one block per kemasan (ZAK / CURAH / JUMBO BAG) in the kemasan filter; list/rows/tot stay overall. */
@@ -1687,10 +1691,10 @@ function distrTableOne(m, sc, limit){
   // same layout as every other table (Rendy): FM | Realisasi | [MTD | Gap | % Ach.] | [SO | Gap vs SO | % OF] | [LM | Gap vs LM | vs LM] | Trip, then the incoterm split
   const cols = [{h:'#', cls:'rank', val: o => o.rank, html: o => '#' + o.rank},
     {h:'Distributor', cls:'name', val: o => distrLbl(o.key), html: o => esc(distrLbl(o.key) || '(tanpa distributor)') + '<small>' + fmt(o.toko.size) + ' toko / gudang · ' + fmt(o.dist.size) + ' distrik' + (o.last >= 0 ? ' · kirim ' + shortDate(B.days[o.last]) : '') + '</small><small>' + [['FRC truk', o.frc], ['FRC kontainer/kapal', o.fc], ['ambil sendiri', o.nf]].filter(x => x[1] > 0).map(x => x[0] + ' ' + fmt(x[1]) + ' t').join(' · ') + '</small>'},
-    C.fm, C.vol(), C.tgt, C.gap, C.pct, C.so, C.of, vsCol(new Map(distrSummary(shipRows(prevPer(toPer(m)), sc)).map(o => [o.key, o.vol])), m), C.trips].map(c => Object.assign({}, c));   // incoterm split: second line under the name
+    C.fm, C.vol(), C.tgt, C.gap, C.pct, C.so, C.of, vsCol(new Map(distrSummary(shipRows(prevPer(toPer(m)), sc)).map(o => [o.key, o.vol])), m), C.trips, C.dwell].map(c => Object.assign({}, c));   // incoterm split: second line under the name
   const sum = f => list.reduce((a, o) => a + (f(o) || 0), 0), wt = list.filter(o => o.hasTgt), tTgt = sum(o => o.tgt), tNfz = wt.reduce((a, o) => a + o.nfz, 0), tSo = sum(o => o.so), tFrcSo = list.filter(o => o.so).reduce((a, o) => a + (o.soShip != null ? o.soShip : o.frc0), 0);
   const T = {'Target FM (Ton)': tTgt ? fmt(sum(o => o.tgtFull)) : '–', 'Realisasi (Ton)': '<b>' + fmt(tot) + '</b>', 'Target MTD (Ton)': tTgt ? fmt(tTgt) : '–', 'Gap (Ton)': tTgt ? signed(tNfz - tTgt) : '–',
-    '% Ach.': tTgt ? '<b style="color:' + tierColor(pctOf(tNfz, tTgt)) + '">' + pctTxt(pctOf(tNfz, tTgt)) + '</b>' : '–', 'SO (Ton)': tSo ? fmt(tSo) : '–', '% OF': tSo ? pctTxt(pctOf(tFrcSo, tSo)) : '–', 'Trip': fmt(sum(o => o.trips)),
+    '% Ach.': tTgt ? '<b style="color:' + tierColor(pctOf(tNfz, tTgt)) + '">' + pctTxt(pctOf(tNfz, tTgt)) + '</b>' : '–', 'SO (Ton)': tSo ? fmt(tSo) : '–', '% OF': tSo ? pctTxt(pctOf(tFrcSo, tSo)) : '–', 'Trip': fmt(sum(o => o.trips)), 'SLA (jam)': slaTot({dwS: sum(o => o.dwS), dwN: sum(o => o.dwN)}),
     'FRC TRUK (Ton)': fmt(sum(o => o.frc)), 'FRC KONTAINER/KAPAL (Ton)': fmt(sum(o => o.fc)), 'Ambil sendiri (Ton)': fmt(sum(o => o.nf)), 'Share': '100%'};
   cols.forEach(c => { if(T[c.h] != null) c.total = T[c.h]; if(c.kind === 'lmp' && c.pv){ const pt = list.reduce((x, o) => x + (c.pv.get(o.key) || 0), 0); c.total = vsTot(tot, pt); } });
   return {list, rows, tot, unk, html: list.length ? table(cols, list, {go: o => '#/distributor/' + enc(B.dims.distr[o.key]), limit: limit || 400, total: true, sort: 3}) : '<div class="dp-review">Tidak ada pengiriman untuk filter ini.</div>'};
@@ -2010,16 +2014,16 @@ function incTable(m, sc){
 function regionTable(m){
   return kemGroups(() => modaGroups(() => { const rows = [...summarize('prov', m).values()].filter(o => o.vol > 0 || o.tgt > 0).sort((a, b) => b.vol - a.vol);
     if(!rows.length) return '';
-    const t = total(m), pv = prevVols('prov', m), cols = [{h: 'Region / provinsi', cls: 'name', val: r => tc(B.dims.prov[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of, C.trips, vsCol(pv, m)].concat(yoyOk() ? yoyCols(yoyVols('prov', m)) : []).map(c => Object.assign({}, c));
-    cols[0].total = '<b>Total</b>'; cols[1].total = fmt(t.tgtFull); cols[2].total = fmt(t.tgt); cols[3].total = fmt(t.vol); cols[4].total = pctTxt(t.pct); cols[5].total = signed(t.gap); cols[6].total = fmt(t.so); cols[7].total = pctTxt(t.of); cols[8].total = fmt(t.trips); cols[9].total = vsTot(t.vol, total(prevPer(toPer(m))).vol);
+    const t = total(m), pv = prevVols('prov', m), cols = [{h: 'Region / provinsi', cls: 'name', val: r => tc(B.dims.prov[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of, C.trips, C.dwell, vsCol(pv, m)].concat(yoyOk() ? yoyCols(yoyVols('prov', m)) : []).map(c => Object.assign({}, c));
+    cols[0].total = '<b>Total</b>'; cols[1].total = fmt(t.tgtFull); cols[2].total = fmt(t.tgt); cols[3].total = fmt(t.vol); cols[4].total = pctTxt(t.pct); cols[5].total = signed(t.gap); cols[6].total = fmt(t.so); cols[7].total = pctTxt(t.of); cols[8].total = fmt(t.trips); cols[9].total = slaTot(t); cols[10].total = vsTot(t.vol, total(prevPer(toPer(m))).vol);
     return table(cols, rows, {go: r => '#/provinsi/' + enc(B.dims.prov[r.key]), total: true, prov: r => r.key, subTop: true}); }, kemSub(m)), kemSub(m));
 }
 function pageProvList(){
   const rows = ranked(summarize('prov', PER()));
   const t = total(PER());
   const provTbl = () => { const rows = ranked(summarize('prov', PER())), t = total(PER()); if(!rows.some(o => o.vol > 0 || o.tgt > 0)) return '';
-  const pv = prevVols('prov', PER()), cols = [C.rank, {h:'Provinsi', cls:'name', val: r => tc(B.dims.prov[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of, C.trips, vsCol(pv, PER())].concat(yoyOk() ? yoyCols(yoyVols('prov', PER())) : []);
-  cols[2].total = fmt(t.tgtFull); cols[3].total = fmt(t.tgt); cols[4].total = fmt(t.vol); cols[5].total = pctTxt(t.pct); cols[6].total = signed(t.gap); cols[7].total = fmt(t.so); cols[8].total = pctTxt(t.of); cols[9].total = fmt(t.trips); cols[10].total = vsTot(t.vol, total(prevPer(PER())).vol);
+  const pv = prevVols('prov', PER()), cols = [C.rank, {h:'Provinsi', cls:'name', val: r => tc(B.dims.prov[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of, C.trips, C.dwell, vsCol(pv, PER())].concat(yoyOk() ? yoyCols(yoyVols('prov', PER())) : []);
+  cols[2].total = fmt(t.tgtFull); cols[3].total = fmt(t.tgt); cols[4].total = fmt(t.vol); cols[5].total = pctTxt(t.pct); cols[6].total = signed(t.gap); cols[7].total = fmt(t.so); cols[8].total = pctTxt(t.of); cols[9].total = fmt(t.trips); cols[10].total = slaTot(t); cols[11].total = vsTot(t.vol, total(prevPer(PER())).vol);
   return table(cols, rows, {go: r => '#/provinsi/' + enc(B.dims.prov[r.key]), total: true, prov: r => r.key}); };
   page('<div class="wrap">' + crumb([['Wilayah'], ['Semua provinsi']]) +
     '<div class="dp-head"><div><div class="nm">Semua Provinsi</div><div class="sub">Capaian tonase &amp; rank · ' + periodSub() + '</div></div><div class="badges"><div class="dp-badge ' + tierClass(t.pct) + '">Total ' + pctTxt(t.pct) + ' dari target</div></div></div>' +
@@ -2060,7 +2064,7 @@ function pageProv(name){
   const me = all.find(o => o.key === pi) || Object.assign(blank(), {pct:null, of:null, gap:0, dwell:null});
   const dist = ranked(summarize('dist', m, sc));
   const eks = [...summarize('eksp', m, sc).values()].filter(o => (o.vol > 0 || o.tgt > 0) && o.key !== D.eksEmpty).sort((a, b) => b.vol - a.vol);
-  const distCols = [C.rank, {h:'Distrik', cls:'name', val: r => tc(B.dims.dist[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of];
+  const distCols = [C.rank, {h:'Distrik', cls:'name', val: r => tc(B.dims.dist[r.key])}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.so, C.of, C.trips, C.dwell];
   const mapS = distMapSection(name, m);   // the map panel carries the KPIs; the KPI row only shows when there is no map
   page('<div class="wrap">' + crumb([['Wilayah', '#/provinsi'], [tc(name)]]) +
     '<div class="dp-head"><div><div class="nm">' + esc(tc(name)) + '</div><div class="sub">Capaian tonase · ' + periodSub() + '</div></div><div class="badges">' + (me.rank ? '<div class="dp-badge">Rank ' + me.rank + ' / ' + all.rankTotal + '</div>' : '') + '<div class="dp-badge ' + tierClass(me.pct) + '">' + pctTxt(me.pct) + ' dari target</div></div></div>' +
@@ -2096,7 +2100,7 @@ function pagePlantList(){
   const m = PER();
   const rows = plantList().map(o => Object.assign(o, total(m, {src: o.key}))).filter(o => o.vol > 0 || o.tgt > 0).sort((a, b) => b.vol - a.vol);
   rows.forEach((o, i) => o.rank = i + 1);
-  const cols = [C.rank, {h:'Plant', cls:'name', val: r => r.n, html: r => esc(r.n) + (F.srcOff.has(r.n) ? '<small>tidak dicentang di filter plant</small>' : '')}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.trips];
+  const cols = [C.rank, {h:'Plant', cls:'name', val: r => r.n, html: r => esc(r.n) + (F.srcOff.has(r.n) ? '<small>tidak dicentang di filter plant</small>' : '')}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.trips, C.dwell];
   page('<div class="wrap">' + crumb([['Plant']]) +
     '<div class="dp-head"><div><div class="nm">Semua Plant</div><div class="sub">Plant / packing plant asal pengiriman · ' + incName() + ' · ' + periodSub() + '</div></div></div>' +
     '<div class="dp-review">Semua plant ditampilkan, termasuk yang tidak dicentang di filter plant. Klik baris untuk rincian plant.</div>' +
@@ -2404,7 +2408,7 @@ function pageEksp(code){
   const dist = ranked(summarize('dist', m, sc));
   const trucks = trucksFor(m, sc).sort((a, b) => b.trips - a.trips);
   const one = trucks.filter(t => t.trips === 1).length;
-  const distCols = [C.rank, {h:'Distrik', cls:'name', val: r => tc(B.dims.dist[r.key]), html: r => esc(tc(B.dims.dist[r.key])) + '<small>' + esc(tc(B.dims.prov[B.dims.distProv[r.key]])) + '</small>'}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.trips];
+  const distCols = [C.rank, {h:'Distrik', cls:'name', val: r => tc(B.dims.dist[r.key]), html: r => esc(tc(B.dims.dist[r.key])) + '<small>' + esc(tc(B.dims.prov[B.dims.distProv[r.key]])) + '</small>'}, C.fm, C.tgt, C.vol(), C.pct, C.gap, C.trips, C.dwell];
   const truckCols = [{h:'Nopol', cls:'name', val: r => B.dims.truck[r.truck]}, {h:'Trip', num:true, val: r => r.trips}, {h:'Tonase', num:true, val: r => r.ton, html: r => fmt(r.ton)},
     {h:'Hari aktif', num:true, val: r => r.days}, {h:'SLA (jam)', num:true, val: r => r.dwN ? r.dwS / r.dwN : null, html: r => r.dwN ? fmt1(r.dwS / r.dwN) : '–'},
     {h:'Aktif', val: r => r.first, html: r => activeTxt(r)}, {h:'Provinsi utama', val: r => tc(B.dims.prov[r.prov])}];
