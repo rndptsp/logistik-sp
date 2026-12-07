@@ -284,8 +284,8 @@ def build(cfg):
         print(f"  kontrak: {len(kontrak_rows):,} baris")
 
     # ---------------- Realisasi (data/rilis.csv.gz) ----------------
-    facts = defaultdict(lambda: [0.0, 0, 0.0, 0])
-    ship = defaultdict(lambda: [0.0, 0, 0.0, 0])   # ton, trips, dwellSum, dwellN
+    facts = defaultdict(lambda: [0.0, 0, 0.0, 0, 0.0, 0])   # ton, trips, SLA packer (masuk->keluar) sum/n, SLA total (antri->keluar) sum/n
+    ship = defaultdict(lambda: [0.0, 0, 0.0, 0, 0.0, 0])   # ton, trips, SLA packer sum/n, SLA total sum/n
     brand_d, sku_d = Dict(), Dict()
     brand_rows = defaultdict(lambda: [0.0, 0])   # (day, inc, src, prov, dist, distr, brand, sku, kem) -> [ton, trips]
     # brand code in the material name (Rilis PRODUK), first match wins: "SMN PCC MDK SP 50 KG" = Semen Merdeka made by SP
@@ -305,7 +305,7 @@ def build(cfg):
         if "CURAH" in toks or "JB" in toks or "JUMBO" in toks:
             return "CURAH LAINNYA"
         return "LAINNYA" if prod else "TANPA PRODUK"
-    trucks = defaultdict(lambda: [0, 0.0, 0.0, 0, 0.0, 0])   # trips, ton, dwellSum, dwellN, waitSum, waitN
+    trucks = defaultdict(lambda: [0, 0.0, 0.0, 0, 0.0, 0, 0.0, 0])   # trips, ton, dwellSum, dwellN, waitSum, waitN, SLA total sum/n
     hours = defaultdict(lambda: [0.0, 0])   # (exit date, src, inc, hour, kem) -> [ton, trips]: release per hour, last 62 days
     hour_from = (datetime.date.today() - datetime.timedelta(days=62)).isoformat()
     last_day = {}
@@ -371,12 +371,17 @@ def build(cfg):
         dwell = r.get("DWELL_TIME_JAM")
         ok_dwell = dwell not in (None, "") and not r.get("DWELL_WAITING_FLAG") and 0 < num(dwell) <= 48   # 0 jam = jam masuk/keluar tidak tercatat (DC), bukan muat instan
         kem = kem_of(r)
+        # Rendy: SLA total = antri -> keluar (= antri + packer), SLA packer = masuk -> keluar; total only when both legs are valid
+        wait_t = r.get("WAITING_TIME_JAM")
+        tot_h = num(dwell) + num(wait_t) if ok_dwell and wait_t not in (None, "") and 0 <= num(wait_t) <= 72 else None
         # Rendy: muatan laut lasahan (karung lepas) vs poly (polysling): POLY in the material name, or a polysling incoterm
         pack = 1 if (inc in ("FOB KAPAL", "FRC KAPAL") or "POLY" in re.split(r"[^A-Z0-9]+", up(r.get("PRODUK")))) else 0
         f = facts[(d.isoformat(), inc, s, p, di, e, kem, pack)]
         f[0] += ton; f[1] += 1
         if ok_dwell:
             f[2] += num(dwell); f[3] += 1
+        if tot_h is not None:
+            f[4] += tot_h; f[5] += 1
         sn_r = str(r.get("NO_SO") or "").strip().split(".")[0]
         if sn_r:
             so_ship[sn_r] += ton
@@ -399,6 +404,8 @@ def build(cfg):
         g[0] += ton; g[1] += 1
         if ok_dwell:
             g[2] += num(dwell); g[3] += 1
+        if tot_h is not None:
+            g[4] += tot_h; g[5] += 1
         m_out = re.match(r"(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):", str(r.get("WAKTU_KELUAR") or ""))   # truck out of the plant
         if m_out and hour_from <= m_out.group(1) < today.isoformat():
             hg = hours[(m_out.group(1), s, inc, int(m_out.group(2)), kem)]
@@ -414,6 +421,8 @@ def build(cfg):
             tk[0] += 1; tk[1] += ton
             if ok_dwell:
                 tk[2] += num(dwell); tk[3] += 1
+            if tot_h is not None:
+                tk[6] += tot_h; tk[7] += 1
             wait = r.get("WAITING_TIME_JAM")   # queue before entering the plant (antri -> masuk)
             if wait not in (None, "") and 0 <= num(wait) <= 72:
                 tk[4] += num(wait); tk[5] += 1
@@ -643,18 +652,18 @@ def build(cfg):
                  "distProv": [dist_prov.get(i, -1) for i in range(len(dist.items))]},
         "days": days,
         "facts": [[day_idx[k[0]], INCOTERMS.index(k[1]), k[2], k[3], k[4], k[5],
-                   round(v[0], 2), v[1], round(v[2], 2), v[3], k[6], k[7]] for k, v in facts.items()],
+                   round(v[0], 2), v[1], round(v[2], 2), v[3], k[6], k[7], round(v[4], 2), v[5]] for k, v in facts.items()],
         # one row per day x incoterm x source x province x district x distributor x ekspeditur x ship-to
         # [day, inc, src, prov, dist, distr, eksp, toko, ton, trips, kem, kapal (-1 = none)]
         # brand from the material name, per day: [day, inc, src, prov, dist, distr, brand, sku (material name), kem, ton, trips]
         "tbrand": tbrand,
         "brand": [[day_idx[k[0]], INCOTERMS.index(k[1]), k[2], k[3], k[4], k[5], k[6], k[7], k[8], round(v[0], 2), v[1]]
                   for k, v in brand_rows.items() if k[0] in day_idx],
-        "ship": [[day_idx[k[0]], INCOTERMS.index(k[1]), k[2], k[3], k[4], k[5], k[6], k[7], round(v[0], 2), v[1], k[8], k[9], k[10], round(v[2], 2), v[3]]
+        "ship": [[day_idx[k[0]], INCOTERMS.index(k[1]), k[2], k[3], k[4], k[5], k[6], k[7], round(v[0], 2), v[1], k[8], k[9], k[10], round(v[2], 2), v[3], round(v[4], 2), v[5]]
                  for k, v in ship.items()],
         # per day, so any date range can be cut exactly:
         # [day, truck, inc, eksp, src, prov, trips, ton, dwellSum, dwellN, kem, dist, waitSum, waitN]
-        "trucks": [[day_idx[k[0]], k[1], INCOTERMS.index(k[2]), k[3], k[4], k[5], v[0], round(v[1], 2), round(v[2], 2), v[3], k[6], k[7], round(v[4], 2), v[5]]
+        "trucks": [[day_idx[k[0]], k[1], INCOTERMS.index(k[2]), k[3], k[4], k[5], v[0], round(v[1], 2), round(v[2], 2), v[3], k[6], k[7], round(v[4], 2), v[5], round(v[6], 2), v[7]]
                    for k, v in trucks.items()],
         # truck page, last 45 days, one row per SPJ:
         # [day, truck, spj, src, inc, eksp, distr, dist, toko, ton, kem, antri, masuk, keluar (minutes after SPJ-date 00:00), tare kg, gross kg, produk]
