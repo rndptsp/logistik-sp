@@ -792,7 +792,8 @@ function tableInner(id){
   } else body = rows.slice(0, lim).map(rowHTML).join('');
   const tot = T.opt.total ? '<tr class="total">' + T.cols.map((c, i) => '<td class="' + (c.num ? 'num' : '') + kc(c) + fz(i) + '">' + (c.total != null ? c.total : c.cls === 'name' ? 'TOTAL' : '') + '</td>').join('') + '</tr>' : '';
   const more = rows.length > lim ? '<tr><td colspan="' + T.cols.length + '" style="color:var(--sub)">… ' + (rows.length - lim) + ' baris lainnya tidak ditampilkan</td></tr>' : '';
-  return '<table class="tbl"><thead>' + head + '</thead><tbody>' + body + tot + more + '</tbody></table>';
+  const fixed = T.cols.some(c => c.w);
+  return '<table class="tbl' + (fixed ? ' tbl-fixed' : '') + '">' + (fixed ? '<colgroup>' + T.cols.map(c => '<col' + (c.w ? ' style="width:' + c.w + 'px"' : '') + '>').join('') + '</colgroup>' : '') + '<thead>' + head + '</thead><tbody>' + body + tot + more + '</tbody></table>';
 }
 /* Compact tables instead of "NAME · x t + bar + %" lists: capTable (realisasi/target/capaian[/Real/SO]), volTable (tonase/porsi). */
 /* cmp = {group, m, sc}: adds "vs bulan lalu" = realisasi vs the same days of the previous month (prevPer), same incoterm context */
@@ -1530,10 +1531,10 @@ function pageToko(code){
       [...g.values()].sort((a, b) => b.vol - a.vol), {go: href}); };
   // SPJ (last 45 days, within the period)
   const sp = (B.spj || []).filter(r => r[8] === ti && inPer(r[0], m)).sort((a, b) => b[0] - a[0] || (b[12] || 0) - (a[12] || 0));
-  const spTbl = table([{h: 'Nopol', val: r => B.dims.truck[r[1]] || '', html: r => (B.dims.truck[r[1]] ? '<a href="#/truk/' + enc(B.dims.truck[r[1]]) + '"><b>' + esc(B.dims.truck[r[1]]) + '</b></a>' : '–') + '<small>SPJ ' + esc(r[2] || '–') + '</small>'},
-    {h: 'Plant', val: r => tc(B.dims.src[r[3]] || ''), html: r => esc(tc(B.dims.src[r[3]] || '')) + '<small>' + esc(incLbl(INCS()[r[4]] || '')) + '</small>'},
-    {h: 'Ekspeditur', val: r => ekspLbl(r[5]), html: r => esc(ekspLbl(r[5]))}, {h: 'Ton', num: true, val: r => r[9], html: r => fmt1(r[9]) + (r[16] ? '<small>' + esc(tc(r[16])) + '</small>' : '')},
-    ...spjTimeCols()], sp, {sort: 6, limit: 300});
+  const spTbl = table([{h: 'Nopol', w: 132, val: r => B.dims.truck[r[1]] || '', html: r => (B.dims.truck[r[1]] ? '<a href="#/truk/' + enc(B.dims.truck[r[1]]) + '"><b>' + esc(B.dims.truck[r[1]]) + '</b></a>' : '–') + '<small>SPJ ' + esc(r[2] || '–') + '</small>'},
+    {h: 'Plant', w: 130, val: r => tc(B.dims.src[r[3]] || ''), html: r => esc(tc(B.dims.src[r[3]] || '')) + '<small>' + esc(incLbl(INCS()[r[4]] || '')) + '</small>'},
+    {h: 'Ekspeditur', val: r => ekspLbl(r[5]), html: r => esc(ekspLbl(r[5]))}, ...spjTon(),
+    ...spjTimeCols()], sp, {sort: 7, limit: 300});
   const loc = t[4] != null && t[5] != null ? '<a href="https://www.google.com/maps?q=' + t[4] + ',' + t[5] + '" target="_blank" rel="noopener">buka peta</a>' : '';
   page('<div class="wrap">' + crumb([['Distributor', '#/distributor'], distrs.length === 1 && B.dims.distr[distrs[0]] ? [distrLbl(distrs[0]), '#/distributor/' + enc(B.dims.distr[distrs[0]])] : null, [t[1] || t[0]]].filter(Boolean)) +
     '<div class="dp-head"><div><div class="nm">' + esc(t[1] || t[0]) + '</div><div class="sub">Toko / gudang tujuan · kode ' + esc(t[0]) + (dist != null ? ' · ' + esc(tc(B.dims.dist[dist] || '')) + ', ' + esc(tc(B.dims.prov[prov] || '')) : '') + ' · ' + esc(incName()) + ' · ' + periodSub() + '</div>' +
@@ -3310,12 +3311,14 @@ const hhmm = m => { if(m == null) return '–'; const d = Math.floor(m / 1440), 
 const tglJam = (d, m) => { if(m == null) return '–'; const o = Math.floor(m / 1440), r = ((m % 1440) + 1440) % 1440;
   return '<b>' + String(Math.floor(r / 60)).padStart(2, '0') + ':' + String(r % 60).padStart(2, '0') + '</b><small style="display:block">' + shortDate(addDays(B.days[d], o)) + '</small>'; };
 const spjAbs = (r, i) => r[i] == null ? -1e12 : r[0] * 1440 + r[i];
+const spjTon = () => [{h: 'Ton', num: true, w: 64, val: r => r[9], html: r => fmt1(r[9])},
+  {h: 'Tipe semen', val: r => r[16] || '', html: r => r[16] ? esc(tc(r[16])) : '–'}];
 const spjTimeCols = () => [
-  {h: 'Antri', num: true, val: r => spjAbs(r, 11), html: r => tglJam(r[0], r[11])},
-  {h: 'Masuk', num: true, val: r => spjAbs(r, 12), html: r => tglJam(r[0], r[12])},
-  {h: 'Keluar', num: true, val: r => spjAbs(r, 13), html: r => tglJam(r[0], r[13])},
-  {h: 'SLA total (jam)', num: true, val: r => { const a = r[11] != null ? r[11] : r[12]; return a != null && r[13] != null ? r[13] - a : -1; }, html: r => { const a = r[11] != null ? r[11] : r[12]; return a == null || r[13] == null || r[13] <= a ? '–' : fmt1((r[13] - a) / 60); }},
-  {h: 'SLA packer (jam)', num: true, val: r => r[12] != null && r[13] != null ? r[13] - r[12] : -1, html: r => { if(r[12] == null || r[13] == null || r[13] <= r[12]) return '–'; const h = (r[13] - r[12]) / 60; return '<b style="color:' + slaColor(h) + '">' + fmt1(h) + '</b>'; }}];
+  {h: 'Antri', num: true, w: 84, cls: 'tj', val: r => spjAbs(r, 11), html: r => tglJam(r[0], r[11])},
+  {h: 'Masuk', num: true, w: 84, cls: 'tj', val: r => spjAbs(r, 12), html: r => tglJam(r[0], r[12])},
+  {h: 'Keluar', num: true, w: 84, cls: 'tj', val: r => spjAbs(r, 13), html: r => tglJam(r[0], r[13])},
+  {h: 'SLA total (jam)', num: true, w: 72, cls: 'tj', val: r => { const a = r[11] != null ? r[11] : r[12]; return a != null && r[13] != null ? r[13] - a : -1; }, html: r => { const a = r[11] != null ? r[11] : r[12]; return a == null || r[13] == null || r[13] <= a ? '–' : fmt1((r[13] - a) / 60); }},
+  {h: 'SLA packer (jam)', num: true, w: 72, cls: 'tj', val: r => r[12] != null && r[13] != null ? r[13] - r[12] : -1, html: r => { if(r[12] == null || r[13] == null || r[13] <= r[12]) return '–'; const h = (r[13] - r[12]) / 60; return '<b style="color:' + slaColor(h) + '">' + fmt1(h) + '</b>'; }}];
 function pageTruk(nopol){
   const ti = B.dims.truck.indexOf(nopol);
   if(ti < 0) return notFound('Truk ' + nopol);
@@ -3336,14 +3339,14 @@ function pageTruk(nopol){
   // day strip = the filtered period (Rendy: same dates as the SPJ list); long periods show their last 62 days
   const pI = B.days.map((ds, i) => [ds, i]).filter(([ds]) => ds >= m.from && ds <= m.to).map(x => x[1]), s30 = pI.slice(-62), dset = new Set(days);
   const strip = '<div class="tk-strip" style="grid-template-columns:repeat(' + s30.length + ',1fr)">' + s30.map((d, j) => '<span class="' + (dset.has(d) ? 'on' : '') + '" title="' + esc(dayLabel(B.days[d])) + '"><i>' + (j === 0 || B.days[d].slice(8) === '01' ? '<b>' + MON3[+B.days[d].slice(5, 7) - 1] + '</b> ' : '') + (+B.days[d].slice(8)) + '</i></span>').join('') + '</div>';
-  const spCols = [{h: 'SPJ', val: r => r[2] || '', html: r => esc(r[2] || '–')},
+  const spCols = [{h: 'SPJ', w: 104, val: r => r[2] || '', html: r => esc(r[2] || '–')},
     {h: 'Plant', val: r => tc(B.dims.src[r[3]] || ''), html: r => esc(tc(B.dims.src[r[3]] || '')) + '<small>' + esc(incLbl(INCS()[r[4]] || '')) + '</small>'},
     {h: 'Tujuan', val: r => B.dims.dist[r[7]] || '', html: r => esc(tc(B.dims.dist[r[7]] || '–')) + '<small>' + esc(tc(B.dims.prov[B.dims.distProv[r[7]]] || '')) + '</small>'},
     {h: 'Distributor · toko', val: r => distrLbl(r[6]), html: r => esc(distrLbl(r[6]) || '–') + (B.dims.toko[r[8]] ? '<small>' + esc(tc(B.dims.toko[r[8]][1] || '')) + '</small>' : '')},
     {h: 'Ekspeditur', val: r => ekspLbl(r[5]), html: r => esc(ekspLbl(r[5]))},
-    {h: 'Ton', num: true, val: r => r[9], html: r => fmt1(r[9]) + (r[16] ? '<small>' + esc(tc(r[16])) + '</small>' : '')},
+    ...spjTon(),
     ...spjTimeCols(),
-    {h: 'Berat kosong (kg)', num: true, val: r => r[14] || 0, html: r => r[14] ? fmt(r[14]) : '–'}];
+    {h: 'Berat kosong (kg)', num: true, w: 80, val: r => r[14] || 0, html: r => r[14] ? fmt(r[14]) : '–'}];
   page('<div class="wrap">' + crumb([['Armada', '#/armada'], ['Truk ' + nopol]]) +
     '<div class="dp-head"><div><div class="nm">' + esc(nopol) + '</div><div class="sub">' + esc([...ek.keys()].map(ekspLbl).join(' · ') || 'tidak muat di periode ini') + (reg ? ' · plat ' + esc(pre) + ' = ' + esc(reg) : '') + ' · ' + periodSub() + '</div></div></div>' +
     '<div class="dp-grid4">' +
@@ -3354,7 +3357,7 @@ function pageTruk(nopol){
     '</div>' +
     '<div class="section-head"><div class="section-title">Hari muat · ' + esc(periodSub()) + '</div></div>' + strip +
     tabsHTML('truk', [
-      {k: 'spj', label: 'Riwayat SPJ', n: sp.length, html: sp.length ? '<div class="tab-note">' + esc(periodSub()) + ' · satu baris per SPJ' + (spAll.length && m.from < B.days[Math.min(...spAll.map(r => r[0]))] ? ' · rincian SPJ hanya tersedia 45 hari terakhir' : '') + '</div>' + table(spCols, sp, {sort: 8, limit: 300}) : '<div class="dp-review">' + (spAll.length ? 'Tidak ada SPJ truk ini di periode ' + esc(periodSub()) + ' (rincian SPJ tersedia 45 hari terakhir).' : 'Rincian per SPJ tersedia setelah build data berikutnya.') + '</div>'},
+      {k: 'spj', label: 'Riwayat SPJ', n: sp.length, html: sp.length ? '<div class="tab-note">' + esc(periodSub()) + ' · satu baris per SPJ' + (spAll.length && m.from < B.days[Math.min(...spAll.map(r => r[0]))] ? ' · rincian SPJ hanya tersedia 45 hari terakhir' : '') + '</div>' + table(spCols, sp, {sort: 9, limit: 300}) : '<div class="dp-review">' + (spAll.length ? 'Tidak ada SPJ truk ini di periode ' + esc(periodSub()) + ' (rincian SPJ tersedia 45 hari terakhir).' : 'Rincian per SPJ tersedia setelah build data berikutnya.') + '</div>'},
       {k: 'rute', label: 'Rute', n: rt.size, html: rt.size ? rtTbl : '<div class="dp-review">Tidak ada trip di periode ini.</div>'}]) +
     '<div class="dp-review" style="margin-top:16px">Nama supir dan pemilik kendaraan tidak ada di data Rilis. Kolom yang tersedia: nopol, SPJ, plant, tujuan, distributor, toko, ekspeditur, tonase, jam antri/masuk/keluar dan timbangan.</div>' +
     '</div>', 'armada');
