@@ -743,7 +743,10 @@ function regSum(rs, key){
   const base = o.frc != null ? o.frc : o.nfz != null ? o.nfz : o.vol || 0;
   o.key = key; o.rank = null; o.hasTgt = (o.tgt || 0) > 0;
   o.gap = base - (o.tgt || 0); o.pct = o.hasTgt ? pctOf(base, o.tgt) : null;
-  o.of = o.so > 0 ? pctOf(o.soShip != null ? o.soShip : o.frc0 != null ? o.frc0 : o.vol, o.so) : null;
+  // ratios are recomputed from the summed tons (Rendy: summing the province % gave e.g. 98% + 107% + 122% = 327%)
+  o.of = o.so > 0 ? pctOf(sofOn() && o.soShip != null ? o.soShip : o.frc0 != null ? o.frc0 : o.soShip != null ? o.soShip : o.vol, o.so) : null;
+  if('ofOps' in o) o.ofOps = B.som && o.soNew > 0 ? pctOf(o.soShip || 0, o.soNew) : null;
+  if('ofSdd' in o) o.ofSdd = B.som && o.so > 0 ? pctOf(o.soSdd || 0, o.so) : null;
   o.dwell = o.dwN ? o.dwS / o.dwN : null; o.slaT = o.tN ? o.tS / o.tN : null;
   return o;
 }
